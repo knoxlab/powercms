@@ -1,0 +1,29 @@
+name: Linux offline 12.0.3
+on:
+  push:
+    branches: [qa/linux-12.0.3]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare browser driver outside the installation
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          google-chrome --version
+      - name: Verify public package and run acceptance
+        env:
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+        run: bash qa/linux.sh
+      - name: Save browser evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-12.0.3-evidence
+          path: ${{ runner.temp }}/proof/*.png
+          retention-days: 14
