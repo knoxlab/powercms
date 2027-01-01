@@ -4,7 +4,7 @@ const {randomUUID,randomBytes,createHash}=require('node:crypto');
 const base='http://127.0.0.1:8080', phase=process.argv[2], proof=process.env.PROOF;
 const headline='Published from Linux 12.0.3', initial='Unpublished draft';
 async function api(page,path,data,method=data?'POST':'GET') {
-  const r=await page.request.fetch(base+'/api/v1'+path,{method,data});
+  const r=await page.request.fetch(base+'/api/v1'+path,{method,data,timeout:120000});
   const txt=await r.text();
   if(!r.ok()) throw Error(method+' '+path+' '+r.status()+' '+(path.includes('login')?'':txt.slice(0,240)));
   return txt?JSON.parse(txt):null;
@@ -18,13 +18,16 @@ async function prepare(p){
   const site=await api(p,'/sites',{siteKey:'linux-qa',name:'Linux acceptance'});
   const root='/sites/'+site.id;
   const call=(path,...args)=>api(p,root+path,...args);
-  let models=await call('/content-types');
-  if(!models.some(m=>m.code==='travel_home_page')){
-    await call('/content-types/presets/travel-lux',{});
-    models=await call('/content-types');
+  async function createModel(code,objectType){
+    const isPage=objectType==='PAGE';
+    const item=await call('/content-types',{code,name:code,objectType,templateType:objectType,
+      displayTemplate:isPage?'/templates/journal.ftl':undefined,
+      fields:isPage?[]:[{code:'headline_s',name:'Headline',fieldType:'STRING',sortOrder:10,required:true}]});
+    if(item.status!=='PUBLISHED')await call('/content-types/'+item.id+'/publish',{});
+    return item.id;
   }
-  const model=code=>models.find(m=>m.code===code).id;
-  const type=model('travel_hero_component');
+  const pageType=await createModel('journal','PAGE');
+  const type=await createModel('journal_block','COMPONENT');
   const code='<section style="padding:32px;background:#dceffa"><h2>${editableText("headline_s","plain","text")?no_esc}</h2></section>';
   const c=await call('/visual/containers',{name:'Editorial',config:JSON.stringify({type:'CONTENT',maxContents:4}),containerStructures:[{structureId:type,sortOrder:0,code}]});
   const layoutJson=JSON.stringify({mode:'VISUAL',rows:[{boxes:[{width:12,zoneKeys:['news']}]}]});
@@ -32,9 +35,9 @@ async function prepare(p){
   await call('/visual/templates/'+t.id+'/zones',{zoneKey:'news',sortOrder:0,containerId:c.id});
   await call('/visual/templates/'+t.id+'/publish',{message:'QA layout'});
   const route='/linux-journal';
-  const draft=await call('/contents',{title:'Linux Journal',routePath:route,contentTypeId:model('travel_home_page'),templatePath:'/templates/travel-home.ftl',fieldValues:'{}'});
+  const draft=await call('/contents',{title:'Linux Journal',routePath:route,contentTypeId:pageType,templatePath:'/templates/journal.ftl',fieldValues:'{}'});
   const path=root+'/pages/'+draft.id+'/composition';
-  const data={headline_s:initial,subtitle_s:'Linux',background_url_s:'/coast.jpg'};
+  const data={headline_s:initial};
   await api(p,path,{templateId:t.id,expectedVersion:0,zones:{news:[{id:randomUUID(),kind:'EMBEDDED',title:'Headline',componentTypeId:type,data,additionalModel:{},order:0}]}},'PUT');
   console.log('PASS site, model, container, template and draft',draft.id);
   return {id:draft.id,site:site.id,root,path,route};
@@ -74,6 +77,7 @@ async function publish(browser,p,s){
 }
 async function run(browser){
   const p=await browser.newPage({viewport:{width:1440,height:900}});
+  p.on('pageerror',e=>console.log('Browser error',e.name));
   p.on('response',r=>{if(r.status()>=400)console.log('HTTP',r.status(),new URL(r.url()).pathname)});
   const password=fs.readFileSync('config/application.properties','utf8').match(/^powercms.identity.factory-password=(.+)$/m)[1];
   await login(p,'admin',password);
@@ -90,15 +94,17 @@ async function run(browser){
   }
   const item=await api(p,'/contents/'+s.id);
   assert.equal(item.status,'PUBLISHED');
-  assert(item.publishedVersion>0);
+  assert(item.currentVersion>0);
   const composition=await api(p,s.path);
   assert.equal(composition.zones.news[0].data.headline_s,headline);
   const result=await guest.goto(url);
   assert.equal(result.status(),200);
+  assert.equal(result.headers()['x-powercms-page-id'],s.id);
+  assert.equal(result.headers()['x-powercms-page-version'],String(item.currentVersion));
   assert.equal((await guest.locator('h2').first().innerText()).trim(),headline);
   assert(!(await guest.locator('body').innerText()).includes(initial));
   await guest.screenshot({path:proof+'/'+phase+'.png'});
-  const check={page:item.id,route:item.routePath,version:item.publishedVersion,composition:composition.version,html:createHash('sha256').update(await result.body()).digest('hex')};
+  const check={page:item.id,route:item.routePath,version:item.currentVersion,composition:composition.version,html:createHash('sha256').update(await result.body()).digest('hex')};
   assert.equal(check.page,s.id);
   assert.equal(check.route,s.route);
   console.log('PASS anonymous page',check);
@@ -108,4 +114,4 @@ async function run(browser){
 (async()=>{
   const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true});
   try{await run(browser)}finally{await browser.close()}
-})().catch(e=>{console.error(e.message.replace(/Pc9@[0-9a-f]+/ig,'[redacted]'));process.exitCode=1});
+})().catch(e=>{console.error(e.message.split('Call log:')[0].replace(/Pc9@[0-9a-f]+/ig,'[redacted]'));process.exitCode=1});

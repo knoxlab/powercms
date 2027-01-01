@@ -55,7 +55,10 @@ for phase in first restart; do
     grep -Ei 'up to date|current version of schema.*197' "$log"
     ! grep -q 'Successfully applied [1-9]' "$log" || exit 1
   fi
-  node "$driver" "$phase"
+  node "$driver" "$phase" || {
+    grep -E 'Caused by:|ERROR |WARN ' "$log" | tail -12 | cut -c1-230 | sed -E 's/Pc9@[a-fA-F0-9]+/[redacted]/g'
+    exit 1
+  }
   stop
   grep 'Shutdown completed' "$log" | tail -1
   echo "PASS $phase stopped"
