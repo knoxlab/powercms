@@ -1,5 +1,7 @@
 # PowerCMS 12 社区版
 
+[12.0.3 社区版变更与升级说明](COMMUNITY_SYNC_12.0.3.md)
+
 **一套平台，两种交付：HTML 页面渲染 + Headless REST / GraphQL API。**
 
 [中文](#中文) | [English](#english)
@@ -76,7 +78,7 @@ npm run dev        # http://localhost:5173，/api 与媒体路径代理到 8080
 ```bash
 cd admin-ui && npm run build
 cd ../cms-core && mvn -DskipTests package
-java -jar target/cms-core-12.0.2.jar
+java -jar target/cms-core-12.0.3.jar
 ```
 
 ### 环境要求
@@ -237,7 +239,7 @@ jar so the app serves the admin UI itself:
 ```bash
 cd admin-ui && npm run build
 cd ../cms-core && mvn -DskipTests package
-java -jar target/cms-core-12.0.2.jar
+java -jar target/cms-core-12.0.3.jar
 ```
 
 ### Requirements
